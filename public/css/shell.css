@@ -1,0 +1,83 @@
+.app { display: grid; grid-template-columns: 252px minmax(0, 1fr) 0; height: var(--vh); transition: grid-template-columns .38s var(--ease) }
+.app.rail { grid-template-columns: 88px minmax(0, 1fr) 0 }
+.app.docked { grid-template-columns: 252px minmax(0, 1fr) 382px } .app.rail.docked { grid-template-columns: 88px minmax(0, 1fr) 382px }
+
+/* ---------- sidebar ---------- */
+.sidebar { margin: 10px 0 10px 10px; padding: 14px 10px 10px; border-radius: 22px; background: var(--side); box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 var(--edge); display: flex; flex-direction: column; gap: 14px; min-width: 0; overflow: hidden auto; scrollbar-width: none }
+.side-top { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 0 8px; height: 36px; flex: none }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 680; letter-spacing: -.04em; border-radius: 8px }
+.logo svg { width: 28px; height: 28px } .lg-d { fill: #232124 } .lg-g { fill: none; stroke: #fff; stroke-opacity: .16 } .lg-w { fill: none; stroke: var(--k); stroke-width: 3.2; stroke-linecap: round }
+.nav { position: relative; display: grid; gap: 2px; flex: none }
+.navpill { position: absolute; left: 0; top: 0; border-radius: 12px; background: var(--press); box-shadow: inset 0 1px 0 var(--edge); opacity: 0 } .navpill[data-on] { opacity: 1; transition: transform .52s var(--spring), width .3s var(--ease), height .3s, opacity .2s }
+.nav-b { position: relative; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: 12px; font-weight: 530; color: var(--t2); transition: color .2s, background .15s }
+.nav-b[aria-current] { color: var(--text) } .nav-b[aria-current] .ic { color: var(--accent) } .nav-b .ic { transition: transform .35s var(--spring), color .2s } .nav-b:active .ic { transform: scale(.86) }
+.nav-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden }
+.nav-b em { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: grid; place-items: center; background: var(--panel3); color: var(--text) } .nav-b em.hot { background: var(--accent); color: var(--on) } .nav-b em.calm { background: none; color: var(--t3); padding: 0 2px; font-weight: 560; font-size: 12px }
+@media (hover: hover) { .nav-b:hover { color: var(--text) } .sidebar .nav-b:not([aria-current]):hover { background: var(--hover) } }
+.side-voice { display: grid; gap: 6px; border-top: 1px solid var(--line); padding: 14px 0 0; margin: 0 4px } .side-voice h4 { padding: 0 8px }
+.sidebar .me { display: flex; align-items: center; gap: 11px; padding: 7px 8px; border-radius: 14px; flex: none; transition: background .15s } .sidebar .me .grow { display: grid; line-height: 1.3 } .sidebar .me > .ic { color: var(--t3) } .sidebar .me .presence::after { border-color: var(--side) } @media (hover: hover) { .sidebar .me:hover { background: var(--hover) } }
+.rail .sidebar { align-items: center; padding-inline: 8px } .rail :is(.nav-t, .brand > span:last-child, .me .grow, .me > .ic, .side-voice h4) { display: none } .rail .side-top { flex-direction: column; height: auto; padding: 4px 0 0; gap: 10px } .rail .nav-b { width: 48px; height: 44px; justify-content: center; padding: 0 } .rail .nav-b em { position: absolute; top: 3px; right: 1px; min-width: 17px; height: 17px; padding: 0 4px } .rail .nav-b em.calm { background: var(--panel3); color: var(--t2); font-size: 10.5px } .rail .side-voice { margin: 0 } .rail .me { padding: 6px }
+.rail .side-voice :is(.vhead, .vperson > :not(.av)) { display: none }
+@media (max-width: 1099px) { .collapse { display: none } }
+
+/* ---------- main column ---------- */
+main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: var(--vh) }
+.top { display: flex; align-items: center; gap: 8px; height: 64px; padding: 0 22px 0 28px; flex: none } .top-logo { display: none }
+.finder { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 10px 0 13px; border-radius: 18px; background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); color: var(--t2); font-size: 13px; transition: background .15s, color .15s; margin-right: 4px } @media (hover: hover) { .finder:hover { background: var(--press); color: var(--text) } }
+kbd { font: 550 11px Inter, sans-serif; color: var(--t3); background: var(--hover); border-radius: 6px; padding: 3px 6px; margin-left: 10px }
+.dock-b.on { color: var(--accent); background: var(--tint) } .pill.offline { color: var(--warn) }
+.views { flex: 1; min-height: 0; overflow: hidden auto; container: views / inline-size; scrollbar-gutter: stable; position: relative }
+.view { padding: 4px 28px calc(24px + var(--cap)); max-width: 1760px; margin: 0 auto; min-width: 0 }
+.view.calls, .view.chatview { height: 100%; max-width: none }
+.room-head { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-bottom: 14px }
+
+.under { position: absolute; inset: auto 0 0; pointer-events: none; display: grid; justify-items: center; z-index: 5 } .under > * > * { pointer-events: auto }
+.capsules { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding: 0 16px; margin-bottom: 16px; max-width: 100% } .capsules:not(:has(.capsule:not([hidden]))) { margin: 0 }
+.capsule { display: flex; align-items: center; gap: 6px; height: 60px; padding: 0 10px; border-radius: 30px; min-width: 0; max-width: 100%; animation: rise .6s var(--spring) } @keyframes rise { from { opacity: 0; transform: translateY(26px) scale(.95) } }
+.mini-main { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; border-radius: 24px; padding-right: 6px } .mini-text { display: grid; line-height: 1.3; width: 190px; min-width: 0 } .mini-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .mini-text strong { font-size: 13.5px } .mini-text [data-tone=warn] { color: var(--warn) }
+.ib.play { background: var(--accent); color: var(--on); width: 40px; height: 40px } .ib.play.quiet { background: var(--press); color: var(--text) } @media (hover: hover) { .ib.play:not(.quiet):hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, var(--mix)); color: var(--on) } }
+.capsule .ib.soft { background: none }
+
+.capsule.call { padding-left: 18px; gap: 14px } .cap-info { display: flex; align-items: center; gap: 12px; min-width: 0; border-radius: 10px } .cap-text { display: grid; line-height: 1.3; min-width: 78px; max-width: 150px } .cap-text strong { font-size: 13.5px } .cap-text small { color: var(--good) } .cap-faces { display: flex } .cap-face + .cap-face { margin-left: -6px } .cap-face .av { box-shadow: 0 0 0 2px var(--panel2) } .cap-face.talking .av { box-shadow: 0 0 0 2px var(--good); z-index: 1; position: relative }
+.ctls { display: flex; gap: 6px } .ctl { width: 42px; height: 42px } .ib.ctl { background: var(--press); color: var(--text) } .ib.ctl.mic.open { color: var(--good) } .ib.ctl.off { background: color-mix(in srgb, var(--bad) 20%, transparent); color: var(--bad) } .ib.ctl.share.on { background: var(--accent); color: var(--on) } .ib.ctl.end { background: var(--bad-fill); color: #fff; width: 52px; border-radius: 21px; margin-left: 4px }
+@media (hover: hover) { .ib.ctl.end:hover:not(:disabled) { background: color-mix(in srgb, var(--bad-fill) 88%, white); color: #fff } .ib.ctl.share.on:hover:not(:disabled) { color: var(--on); background: color-mix(in srgb, var(--accent) 88%, var(--mix)) } .ib.ctl.off:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 28%, transparent); color: var(--bad) } }
+.ctl.hold { width: auto; padding: 0 16px; border-radius: 21px; background: var(--press); font-weight: 580; font-size: 13px; touch-action: none; transition: background .12s, transform .3s var(--spring) } .ctl.hold.live { background: var(--good); color: #0c1a10; transform: scale(.96) }
+.capsule.joining .cap-text small { color: var(--warn) } .capsule.joining .ctls .ctl:not(.end) { animation: pulse .7s ease-in-out infinite alternate }
+
+.pipwin { position: absolute; z-index: 5; width: 264px; touch-action: none; cursor: grab; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: #050505; box-shadow: 0 0 0 1px var(--line2), var(--sh2); animation: rise .6s var(--spring) } .pipmain { display: block; width: 100%; height: 100%; pointer-events: auto } .pipmain video { width: 100%; height: 100%; object-fit: contain } .pipmain span { position: absolute; inset: auto 0 0; padding: 22px 12px 9px; font-size: 12px; font-weight: 560; color: #fff; background: linear-gradient(transparent, rgb(0 0 0 / .7)); text-align: left } .pipwin .ib { position: absolute; top: 7px; right: 7px; background: rgb(0 0 0 / .55); color: #fff; pointer-events: auto }
+
+.pipwin.drag { cursor: grabbing; transition: none; animation: none } .pipwin.drag > * { pointer-events: none }
+.pipwin[data-corner^=t] { top: 70px } .pipwin[data-corner^=b] { bottom: calc(var(--cap) + var(--nav, 0px) + 18px) } .pipwin[data-corner$=r] { right: 24px } .pipwin[data-corner$=l] { left: 28px } [data-view=chat] .pipwin[data-corner=br] { bottom: calc(var(--cap) + var(--nav, 0px) + 88px) }
+@media (min-width: 900px) { [data-view=music] .pipwin[data-corner=br] { bottom: 16px } [data-view=chat] .pipwin[data-corner=bl] { width: 218px } }
+@media (min-width: 1600px) { .app:not(.docked, [data-view=chat]) .pipwin[data-corner=br] { bottom: 16px } }
+
+/* ---------- side chat ---------- */
+.dock { position: relative; min-width: 0; overflow: hidden; visibility: hidden; transition: visibility 0s .38s } .docked > .dock { visibility: visible; transition: none } .dock > .chat { position: absolute; inset: 10px 10px 10px 0; width: 372px; height: auto }
+@media (min-width: 900px) and (max-width: 1239px) {
+  .app.docked, .app.rail.docked { grid-template-columns: 88px minmax(0, 1fr) 0 }
+  .dock { position: fixed; inset: 0 0 0 auto; width: 392px; z-index: 8; pointer-events: none; transform: translateX(40px); opacity: 0; transition: transform .3s var(--ease), opacity .2s, visibility 0s .3s; overflow: visible } .docked > .dock { transform: none; opacity: 1; transition: transform .5s var(--spring), opacity .2s; pointer-events: auto } .dock .talk { box-shadow: 0 0 0 1px var(--line2), var(--sh3) }
+}
+
+/* ---------- entrance ---------- */
+.gate { height: var(--vh); display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(400px, 1fr); overflow: hidden auto; background: var(--bg) }
+.gate-art { position: relative; display: grid; place-items: center; overflow: hidden } .gate-art .plinth { width: min(118%, 128vh); margin-left: -26% } .gate-art .aura { inset: -10%; opacity: .5 }
+.gate-side { display: flex; flex-direction: column; justify-content: center; padding: 48px clamp(32px, 6vw, 96px); position: relative } .gate-side > .brand { position: absolute; top: 40px }
+.gate-form { display: grid; gap: 12px; max-width: 360px; animation: rise .7s var(--ease) } .gate-form h1 { font-size: 38px; letter-spacing: -.042em; font-weight: 660 } .gate-form .muted { margin-bottom: 12px; font-size: 15px } .gate-form .field { height: 48px; font-size: 16px; border-radius: 14px } .gate-form .btn { margin-top: 6px } .problem { color: var(--bad); font-size: 13.5px; min-height: 20px }
+
+.bottomnav { display: none }
+.loading .sidebar { gap: 10px } .loading .side-top { margin-bottom: 8px }
+
+@media (max-width: 899px) {
+  .app, .app.rail, .app.docked, .app.rail.docked { display: block } .sidebar, .dock, .finder, .dock-b, .loading .sidebar { display: none }
+  .app { --nav: calc(76px + env(safe-area-inset-bottom)) } .kbd .app { --nav: 0px }
+  .top { height: 58px; padding: 0 12px 0 16px } .top-logo { display: block } .top h1 { font-size: 20px } .top-logo + h1 { margin-left: 3px }
+  .view { padding: 4px 16px calc(20px + var(--cap) + var(--nav)) } .views { scrollbar-gutter: auto } .view.calls { height: auto; min-height: 100% }
+  .bottomnav { position: absolute; z-index: 6; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(5, 1fr); padding: 5px; border-radius: 30px; height: 60px } .bottomnav .nav-b { flex-direction: column; justify-content: center; gap: 2px; height: 50px; padding: 0; font-size: 10.5px; font-weight: 560; border-radius: 25px } .bottomnav .nav-t { flex: none; max-width: 100% } .bottomnav .navpill { border-radius: 25px }
+  .bottomnav em, .bottomnav em.calm { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 17px; height: 17px; padding: 0 4px; font-size: 10.5px } .bottomnav em.calm { background: var(--panel3); color: var(--text) }
+  .kbd .bottomnav, .kbd .under { display: none }
+  .under { bottom: var(--nav) } .capsules { padding: 0 12px; margin-bottom: 8px; width: 100%; gap: 8px } .capsule { width: 100%; height: 56px } .capsule.player { padding-left: 8px } .mini-text { width: auto; flex: 1 } .capsule.call { padding: 0 8px 0 16px; justify-content: space-between; gap: 8px } .cap-faces { display: none } .cap-info { flex: 1 } .ctl { width: 40px; height: 40px } .ib.ctl.end { width: 46px } .capsule .vol { display: none }
+  .pipwin { width: 150px; border-radius: 13px } [data-view=chat] .pipwin[data-corner^=t] { top: 122px } .pipwin[data-corner$=r] { right: 14px } .pipwin[data-corner$=l] { left: 14px } .pipwin[data-corner^=t] { top: 62px }
+  .in-call .capsules { flex-wrap: nowrap } .in-call .capsule.player { width: 56px; padding: 0; flex: none; justify-content: center } .in-call .capsule.player > .ib, .in-call .mini-text { display: none } .in-call .mini-main { flex: none; padding: 0; gap: 0; border-radius: 50% } .in-call .capsule.call { flex: 1 }
+  .gate { grid-template-columns: 1fr; grid-template-rows: minmax(150px, 34vh) auto } .gate-art .plinth { width: min(560px, 128vw); margin: -30% 0 0 0 } .gate-side { padding: 20px 24px 40px; justify-content: flex-start } .gate-side > .brand { position: static; margin-bottom: 22px } .gate-form { max-width: 440px; width: 100%; margin: 0 auto } .gate-side > .brand { width: 100%; max-width: 440px; margin-inline: auto } .gate-form h1 { font-size: 32px }
+}
+@media (max-width: 380px) { .ctls { gap: 4px } .ctl { width: 38px; height: 38px } .cap-text { min-width: 0 } }

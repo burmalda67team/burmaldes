@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Volna: музыка в комнату",
+  "version": "2.1.0",
+  "description": "Передаёт трек из Яндекс Музыки в вашу вкладку Volna: название, обложку и кнопки управления, а в Zen и Firefox ещё и звук.",
+  "minimum_chrome_version": "121",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "companion@volna.room",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  },
+  "icons": { "128": "icon.png" },
+  "host_permissions": [
+    "https://volna-1c032cd.orever.workers.dev/*", "http://127.0.0.1/*",
+    "https://music.yandex.ru/*", "https://music.yandex.com/*", "https://music.yandex.by/*", "https://music.yandex.kz/*"
+  ],
+  "background": { "service_worker": "background.js", "scripts": ["background.js"] },
+  "content_scripts": [
+    { "matches": ["https://music.yandex.ru/*", "https://music.yandex.com/*", "https://music.yandex.by/*", "https://music.yandex.kz/*"], "js": ["page.js"], "world": "MAIN", "run_at": "document_start" },
+    { "matches": ["https://music.yandex.ru/*", "https://music.yandex.com/*", "https://music.yandex.by/*", "https://music.yandex.kz/*"], "js": ["relay.js"], "run_at": "document_start" },
+    { "matches": ["https://volna-1c032cd.orever.workers.dev/*", "http://127.0.0.1/*"], "js": ["volna.js"], "run_at": "document_start" }
+  ]
+}

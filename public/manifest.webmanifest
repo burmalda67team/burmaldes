@@ -1,0 +1,11 @@
+{
+  "name": "Volna",
+  "short_name": "Volna",
+  "description": "Комната для совместной музыки, разговоров и демонстраций экрана",
+  "lang": "ru",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111112",
+  "theme_color": "#111112",
+  "icons": [{ "src": "/volna.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
