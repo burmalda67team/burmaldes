@@ -14,7 +14,11 @@ const EMOJI = {
 const rooms = new Map()
 const room = id => rooms.get(id) || rooms.set(id, { messages: new Map(), more: false, loaded: false, asked: false, pins: [], read: 0, n: 0, m: 0, divider: 0 }).get(id)
 const outbox = new Map(), typing = new Map()
-let current = prefs.text, replyTo = 0, editId = 0, jumpTo = 0, root, feed, input, docked = false, searching = '', recents = JSON.parse(localStorage['volna.emoji'] || '[]')
+let current = prefs.text, replyTo = 0, editId = 0, jumpTo = 0, root, feed, input, docked = false, searching = '', recents = []
+try {
+  const saved = JSON.parse(localStorage['volna.emoji'] || '[]')
+  if (Array.isArray(saved)) recents = saved
+} catch {}
 let drafts = {}
 try { drafts = JSON.parse(localStorage['volna.drafts'] || '{}') } catch {}
 

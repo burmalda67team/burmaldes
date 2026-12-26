@@ -62,7 +62,7 @@
     capture = null
     clearTimeout(c.timer)
     for (const off of c.taps.values()) off()
-    c.pc.onconnectionstatechange = null; c.pc.close(); c.ctx.close()
+    c.pc.onconnectionstatechange = null; c.pc.close(); c.ctx.close().catch(() => {})
   }
   async function start(id) {
     release()

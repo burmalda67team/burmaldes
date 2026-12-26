@@ -4,7 +4,7 @@ import * as music from './music.js'
 import * as voice from './voice.js'
 import * as screens from './screens.js'
 import * as chat from './chat.js'
-import { musicView, miniPlayer, immersive, floatReaction, mainAction, nowPlaying, canPress } from './player.js'
+import { musicView, miniPlayer, immersive, floatReaction, mainAction, nowPlaying, canPress, startSheet, activeStream } from './player.js'
 import { pressPlayer } from './bridge.js'
 import { callsView, callCapsule, floatingScreen, channelList, shareSheet, setNavigate, focusChannel } from './calls.js'
 import { peopleView, inviteSheet, drawInvites, knocked, granted, profileCard } from './people.js'
@@ -246,11 +246,19 @@ function closed(code, reason) {
 // ---------- incoming ----------
 function onState(m) {
   const self = m.people.find(p => p.id === S.id), host = !!self?.host
-  if (host !== S.host) { if (music.M.playing || music.M.output) music.cleanup(); if (host && S.ready && !S.first) toast('Теперь вы ведёте комнату', { icon: 'crown' }) }
-  const wasMode = S.mode
-  Object.assign(S, { host, trusted: !!self?.trusted, people: m.people.sort((a, b) => a.id < b.id ? -1 : 1), channels: m.channels, texts: m.texts, mode: m.mode, started: m.start ? Date.now() - (m.now - m.start) : 0, track: m.track, control: m.control || null })
+  if (host !== S.host && host && S.ready && !S.first) toast('Теперь вы ведёте комнату', { icon: 'crown' })
+  Object.assign(S, {
+    host, trusted: !!self?.trusted, people: m.people.sort((a, b) => a.id < b.id ? -1 : 1),
+    channels: m.channels, texts: m.texts, mode: m.mode, started: m.start ? Date.now() - (m.now - m.start) : 0,
+    track: m.track, control: m.control || null,
+    streams: (m.streams || []).map(s => ({ ...s, start: s.start ? Date.now() - (m.now - s.start) : 0 }))
+  })
   music.syncLinks(m); voice.sync(); screens.sync()
-  if (host && m.mode === 'tab' && wasMode !== 'tab') { if (wantedTrack) net.send({ track: wantedTrack }); sendControl() }
+  if (music.isPublic() && music.M.localMode === 'tab') {
+    const mine = (m.streams || []).find(s => s.uid === S.id)
+    if (mine && !mine.track && wantedTrack) net.send({ track: wantedTrack })
+    if (mine && !mine.control && wantedControl) sendControl()
+  }
   if (!S.ready) {
     S.ready = true; build(); navigate(sessionStorage.volnaView || 'home')
     if (profile(S.id) && !!profile(S.id).dnd !== prefs.dnd) net.command('profile', { ...pick(profile(S.id)), dnd: prefs.dnd })
@@ -258,11 +266,12 @@ function onState(m) {
   S.first = false
   emit('state')
 }
-const sendControl = () => { if (S.host && S.mode === 'tab') net.send({ control: wantedControl && { ...wantedControl, shared: prefs.sharedControl } }) }
+const sendControl = () => { if (music.isPublic() && music.M.localMode === 'tab') net.send({ control: wantedControl && { ...wantedControl, shared: prefs.sharedControl } }) }
 on('pref', k => { if (k === 'sharedControl') sendControl() })
+on('audience', mode => { if (mode === 'public' && music.M.localMode === 'tab') { if (wantedTrack) net.send({ track: wantedTrack }); sendControl() } })
 const PRESSED = { prev: 'предыдущий трек', next: 'следующий трек', toggle: 'пауза или продолжение' }
-function onPlayer({ player, uid, name }) {
-  if (S.host && S.mode === 'tab') pressPlayer(player)
+function onPlayer({ player, target, uid, name }) {
+  if (music.isPublic() && music.M.localMode === 'tab' && (!target || target === S.id)) pressPlayer(player)
   if (uid !== S.id) toast(name + ': ' + PRESSED[player], { uid, ms: 2500 })
 }
 const pick = p => ({ name: p.name, status: p.status, color: p.color })
@@ -306,10 +315,10 @@ on('connection', () => { if (!S.connected && S.ready) chat.connectionChanged() }
 
 // ---------- title, clocks ----------
 function paintTitle() {
-  const { n } = chat.unread(), now = S.mode && nowPlaying()
+  const { n } = chat.unread(), now = (music.M.broadcasting || S.streams.length > 0) && nowPlaying()
   document.title = (n ? '(' + n + ') ' : '') + (now && !now.unnamed ? now.title + ' · Volna' : 'Volna')
 }
-on('unread state songs', paintTitle)
+on('unread state music songs', paintTitle)
 let ticks = 0
 setInterval(() => { if (document.hidden || !S.ready) return; emit('second'); if (++ticks % 30 === 0) emit('minute') }, 1000)
 
@@ -341,11 +350,12 @@ addEventListener('scroll', hideTip, true)
 function commands() {
   const V = voice.V, list = [
     ...SECTIONS.map(([v, label], i) => ({ icon: v, label, group: 'Раздел', hint: 'Ctrl ' + (i + 1), run: () => navigate(v) })),
-    { icon: music.active() ? 'stop' : S.host ? 'radio' : 'play', label: music.active() ? (S.host ? 'Завершить эфир' : 'Перестать слушать') : S.host ? 'Начать эфир' : 'Слушать эфир', group: 'Музыка', run: mainAction },
+    { icon: music.active() ? 'stop' : 'radio', label: music.active() ? (music.M.broadcasting ? 'Остановить свою волну' : 'Перестать слушать') : activeStream() ? 'Слушать эфир' : 'Включить свою волну', group: 'Музыка', run: mainAction },
+    ...!music.M.broadcasting ? [{ icon: 'music', label: 'Включить свою волну', group: 'Музыка', run: startSheet }] : [],
     { icon: 'expand', label: 'Полноэкранный плеер', group: 'Музыка', run: immersive },
-    ...canPress('next') ? [{ icon: 'forward', label: 'Следующий трек', group: 'Музыка', run: () => net.send({ player: 'next' }) }] : [],
-    ...canPress('prev') ? [{ icon: 'prev', label: 'Предыдущий трек', group: 'Музыка', run: () => net.send({ player: 'prev' }) }] : [],
-    ...canPress('toggle') ? [{ icon: S.control.paused ? 'play' : 'pause', label: S.control.paused ? 'Продолжить музыку' : 'Поставить музыку на паузу', group: 'Музыка', run: () => net.send({ player: 'toggle' }) }] : [],
+    ...canPress('next') ? [{ icon: 'forward', label: 'Следующий трек', group: 'Музыка', run: () => music.isLocal() ? pressPlayer('next') : net.send({ player: 'next', to: activeStream()?.uid || '' }) }] : [],
+    ...canPress('prev') ? [{ icon: 'prev', label: 'Предыдущий трек', group: 'Музыка', run: () => music.isLocal() ? pressPlayer('prev') : net.send({ player: 'prev', to: activeStream()?.uid || '' }) }] : [],
+    ...canPress('toggle') ? [{ icon: activeStream()?.control?.paused ? 'play' : 'pause', label: activeStream()?.control?.paused ? 'Продолжить музыку' : 'Поставить музыку на паузу', group: 'Музыка', run: () => music.isLocal() ? pressPlayer('toggle') : net.send({ player: 'toggle', to: activeStream()?.uid || '' }) }] : [],
     { icon: 'plus', label: 'Предложить трек', group: 'Очередь', run: () => { navigate('queue'); requestAnimationFrame(() => $('.qform .field', app)?.focus()) } }
   ]
   if (V.mic) list.push(
@@ -421,11 +431,12 @@ addEventListener('message', e => {
   wantedTrack = t && text(t.title) ? { title: text(t.title), artist: text(t.artist), art: text(t.art) } : null
   const c = e.data.control
   wantedControl = c && Array.isArray(c.ops) ? { ops: c.ops, paused: !!c.paused } : null
-  if (S.host && S.mode === 'tab') { net.send({ track: wantedTrack }); sendControl() }
+  music.setLocalMeta(wantedTrack, wantedControl)
+  if (music.isPublic() && music.M.localMode === 'tab') { net.send({ track: wantedTrack }); sendControl() }
 })
 
 // ---------- lifecycle ----------
-addEventListener('beforeunload', e => { if (S.host && S.mode === 'tab') e.preventDefault() })
+addEventListener('beforeunload', e => { if (music.isPublic() && music.M.localMode === 'tab') e.preventDefault() })
 addEventListener('pagehide', () => { silence(); net.stop() })
 addEventListener('pageshow', e => { if (e.persisted) location.reload() })
 
