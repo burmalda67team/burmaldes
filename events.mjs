@@ -557,8 +557,8 @@ export class Events {
     if (!target || target[1] === u) return fail('Участник вышел')
     const [next, h] = target
     if (!h.trusted) return fail('Для управления нужен вход по коду')
-    Object.assign(u, { host: false, mode: '', start: 0, track: null })
-    Object.assign(h, { host: true, playing: false, route: '' })
+    Object.assign(u, { host: false })
+    Object.assign(h, { host: true })
     s.serializeAttachment(u); next.serializeAttachment(h)
     this.room.state(); this.log('host', h)
   }

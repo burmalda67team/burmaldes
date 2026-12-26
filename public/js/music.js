@@ -1,17 +1,28 @@
-import { S, emit, prefs, on, toast } from './core.js'
+import { S, emit, prefs, setPref, on, toast } from './core.js'
 import { send, sendBinary, live } from './net.js'
 import { tabCapture, companionAudio, openBridge } from './bridge.js'
 
 export const RTC = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] }
 
 // Music is a separate audio graph from voice: no gain control, suppression or limiter ever touches it.
-export const M = { playing: false, busy: false, silent: false, route: '', session: 0, stream: null, output: null, analyser: null, ctx: null, stats: null }
+export const M = {
+  playing: false, broadcasting: false, audience: prefs.audience === 'local' ? 'local' : 'public',
+  localMode: '', localStarted: 0, localTrack: null, localControl: null, listenTo: '',
+  busy: false, silent: false, route: '', session: 0, stream: null, output: null, analyser: null, ctx: null, stats: null
+}
 let gain, codec, source, node, bridge, relayBus, relayNeeded = false, stamp = 0, next = 0, fallback, watch
 const peers = new Map()
 
-export const active = () => S.host ? !!S.mode : M.playing
-export const reconnectingGuests = () => S.host && [...peers.values()].some(p => p.grace)
+export const active = () => M.broadcasting || M.playing
+export const isLocal = () => M.broadcasting && M.audience === 'local'
+export const isPublic = () => M.broadcasting && M.audience === 'public'
+export const reconnectingGuests = () => isPublic() && [...peers.values()].some(p => p.grace)
 const changed = () => emit('music')
+export function setLocalMeta(track, control) {
+  M.localTrack = track
+  M.localControl = control
+  if (M.broadcasting) changed()
+}
 
 function dropPeer(pid) {
   const p = peers.get(pid)
@@ -38,7 +49,7 @@ function openBus(bus, enabled) {
 }
 // Exactly one of the two paths is audible at any time, which is what prevents doubled sound.
 function useRoute(value) {
-  if (S.host || !M.playing || !S.mode || M.route === value) return
+  if (M.broadcasting || !M.playing || !M.listenTo || M.route === value) return
   M.route = value
   openBus(relayBus, value === 'relay')
   for (const p of peers.values()) openBus(p.bus, value === 'direct')
@@ -50,12 +61,22 @@ function waitForAudio() {
 }
 
 export function syncLinks(m) {
-  if (M.session !== m.start) {
-    resetLinks(); M.session = m.start
-    if (!S.host && M.playing && S.mode) waitForAudio()
+  const streams = m.streams || []
+  if (M.playing && M.listenTo) {
+    const target = streams.find(s => s.uid === M.listenTo)
+    const nextSession = target?.start || 0
+    if (M.session !== nextSession) {
+      resetLinks(); M.session = nextSession
+      if (target) waitForAudio()
+    }
+    return
   }
-  if (!S.mode || !S.host) return
-  const listeners = m.people.filter(p => p.playing && !p.host)
+  if (!isPublic() || !M.localMode) return
+  const mine = streams.find(s => s.uid === S.id)
+  if (mine && M.session !== mine.start) {
+    resetLinks(); M.session = mine.start
+  }
+  const listeners = m.people.filter(p => p.playing && p.listenTo === S.id && p.id !== S.id)
   const needed = listeners.some(p => p.route === 'relay')
   if (needed !== relayNeeded) node?.port.postMessage(needed)
   relayNeeded = needed
@@ -87,7 +108,8 @@ function link(pid, sid) {
   const pc = new RTCPeerConnection(RTC), p = { pc, sid, queue: [], local: [], sent: false }
   peers.set(pid, p)
   const alive = () => peers.get(pid) === p
-  if (S.host) p.dc = pc.createDataChannel('room')
+  const sending = isPublic()
+  if (sending) p.dc = pc.createDataChannel('room')
   else pc.ondatachannel = e => { p.dc = e.channel }
   p.signal = data => { if (alive()) send({ to: pid, signal: { sid, ...data } }) }
   pc.onicecandidate = e => {
@@ -103,8 +125,8 @@ function link(pid, sid) {
   }
   p.retryLater = () => {
     if (!alive() || p.retry) return
-    if (!S.host) useRoute('relay')
-    else p.retry = setTimeout(() => { p.retry = null; if (alive() && S.connected && S.mode && M.output && !p.grace) offer(pid) }, 6000)
+    if (!sending) useRoute('relay')
+    else p.retry = setTimeout(() => { p.retry = null; if (alive() && S.connected && isPublic() && M.output && !p.grace) offer(pid) }, 6000)
   }
   pc.onconnectionstatechange = () => {
     if (!alive()) return
@@ -113,7 +135,7 @@ function link(pid, sid) {
     if (pc.connectionState === 'failed') p.retryLater()
     if (pc.connectionState === 'connected') { clearTimeout(p.retry); p.retry = null }
   }
-  if (S.host) p.watch = setTimeout(() => { if (alive() && pc.connectionState !== 'connected') p.retryLater() }, 19000)
+  if (sending) p.watch = setTimeout(() => { if (alive() && pc.connectionState !== 'connected') p.retryLater() }, 19000)
   else pc.ontrack = e => { if (alive() && M.ctx && e.track.kind === 'audio') receive(p, e, alive) }
   return p
 }
@@ -160,24 +182,26 @@ async function offer(pid) {
   } catch (e) { console.warn('music', e.message) }
 }
 export async function signal(pid, { sid, desc, ice }) {
-  if (!S.mode || (!S.host && !M.playing)) return
+  const sending = isPublic()
+  const receiving = M.playing && M.listenTo === pid
+  if (!sending && !receiving) return
   try {
     let p = peers.get(pid)
-    if (!S.host && desc?.type === 'offer') p = link(pid, sid)
+    if (receiving && desc?.type === 'offer') p = link(pid, sid)
     if (!p || sid !== p.sid) return
     if (desc) {
       await p.pc.setRemoteDescription(desc)
       for (const c of p.queue) await p.pc.addIceCandidate(c)
       p.queue = []
-      if (!S.host) await p.describe(await p.pc.createAnswer())
+      if (receiving) await p.describe(await p.pc.createAnswer())
     } else if (ice) {
       if (p.pc.remoteDescription) await p.pc.addIceCandidate(ice)
       else p.queue.push(ice)
     }
-  } catch (e) { console.warn('music', e.message); if (!S.host) useRoute('relay') }
+  } catch (e) { console.warn('music', e.message); if (receiving) useRoute('relay') }
 }
 export function relayFrame(data) {
-  if (M.playing && S.mode && M.route === 'relay' && codec?.state === 'configured') codec.decode(new EncodedAudioChunk({ type: 'key', timestamp: stamp += 20000, data }))
+  if (M.playing && M.listenTo && M.route === 'relay' && codec?.state === 'configured') codec.decode(new EncodedAudioChunk({ type: 'key', timestamp: stamp += 20000, data }))
 }
 
 export function cleanup() {
@@ -187,18 +211,19 @@ export function cleanup() {
   M.output?.getTracks().forEach(t => t.stop())
   M.stream?.getTracks().forEach(t => { t.onended = null; t.stop() })
   M.output = M.stream = relayBus = null
-  M.playing = false
+  M.playing = false; M.listenTo = ''; M.broadcasting = false; M.localMode = ''; M.localStarted = 0; M.session = 0
   if (codec && codec.state !== 'closed') codec.close()
   if (node) node.port.onmessage = null
-  M.ctx?.close()
+  M.ctx?.close().catch(() => {})
   M.ctx = M.analyser = gain = codec = node = source = null
   next = stamp = 0
   changed()
 }
 export function stop() {
+  const wasPublic = isPublic(), wasPlaying = M.playing
   cleanup()
-  if (S.host) { S.mode = ''; S.started = 0; S.track = null }
-  send(S.host ? { mode: '' } : { playing: false })
+  if (wasPublic) send({ mode: '' })
+  else if (wasPlaying) send({ playing: false, listenTo: '' })
   emit('state')
 }
 function fail(e) {
@@ -252,16 +277,62 @@ async function companionSource(ctx) {
   return input
 }
 
-async function broadcast(test, ctx) {
+async function ensureRelay(ctx) {
+  if (node || !window.AudioEncoder || !source || M.ctx !== ctx) return
+  try {
+    await ctx.audioWorklet.addModule('/audio.js')
+    if (M.ctx !== ctx || node) return
+    codec = new AudioEncoder({ error: fail, output: chunk => { const bytes = new Uint8Array(chunk.byteLength); chunk.copyTo(bytes); sendBinary(bytes) } })
+    codec.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2, bitrate: 64000 })
+    node = new AudioWorkletNode(ctx, 'capture', { numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' })
+    node.port.onmessage = ({ data }) => {
+      if (!relayNeeded || M.audience !== 'public' || codec?.state !== 'configured' || codec.encodeQueueSize > 8) return
+      const frame = new AudioData({ format: 'f32', sampleRate: 48000, numberOfFrames: 960, numberOfChannels: 2, timestamp: stamp, data })
+      stamp += 20000; codec.encode(frame); frame.close()
+    }
+    source.connect(node)
+  } catch (e) { console.warn('relay', e.message) }
+}
+
+export async function setAudience(next) {
+  if (next !== 'local' && next !== 'public') return
+  setPref('audience', next)
+  const prev = M.audience
+  M.audience = next
+  if (!M.broadcasting || prev === next) return changed()
+  if (next === 'public') {
+    if (!live()) {
+      M.audience = 'local'
+      toast('Нет соединения с комнатой. Волна пока играет только для вас.', { icon: 'offline', tone: 'bad' })
+      return changed()
+    }
+    M.session = Date.now()
+    if (M.ctx) await ensureRelay(M.ctx)
+    if (!M.broadcasting || M.audience !== 'public') return
+    send({ mode: M.localMode })
+    emit('audience', 'public')
+    toast('Вашу волну теперь слышат желающие в комнате', { icon: 'radio', ms: 2600 })
+  } else {
+    resetLinks()
+    relayNeeded = false
+    node?.port.postMessage(false)
+    send({ mode: '' })
+    emit('audience', 'local')
+    toast('Волна играет только для вас', { icon: 'head', ms: 2600 })
+  }
+  changed(); emit('state')
+}
+
+async function broadcast(test, ctx, audience) {
   if (!test && !tabCapture()) {
-    if (!companionAudio()) throw Error(navigator.mediaDevices?.getDisplayMedia ? 'В этом браузере звук передаёт расширение Volna. Установите его и обновите вкладку.' : 'Вести эфир можно с компьютера: в Chrome, Edge, Opera, Zen или Firefox.')
+    if (!companionAudio()) throw Error(navigator.mediaDevices?.getDisplayMedia ? 'В этом браузере звук передаёт расширение Volna. Установите его и обновите вкладку.' : 'Включить музыку можно с компьютера: в Chrome, Edge, Opera, Zen или Firefox.')
     const input = await companionSource(ctx)
-    if (!S.host || M.ctx !== ctx) { if (M.ctx === ctx) stop(); return false }
+    if (M.ctx !== ctx) { stop(); return false }
     source = input
   } else if (!test) {
     const music = { autoGainControl: false, echoCancellation: false, noiseSuppression: false, channelCount: 2 }
     const selected = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'browser' }, audio: { ...music, suppressLocalAudioPlayback: false }, selfBrowserSurface: 'exclude', systemAudio: 'exclude', surfaceSwitching: 'exclude' })
-    if (!S.host || M.ctx !== ctx) { selected.getTracks().forEach(t => t.stop()); return false }
+    if (M.ctx !== ctx) { selected.getTracks().forEach(t => t.stop()); return false }
     M.stream = selected
     const [video] = selected.getVideoTracks(), [audio] = selected.getAudioTracks()
     if (video?.getSettings().displaySurface !== 'browser' || !audio) throw Error('Нужна вкладка со звуком: выберите вкладку и включите «Поделиться звуком».')
@@ -274,27 +345,26 @@ async function broadcast(test, ctx) {
   const destination = ctx.createMediaStreamDestination()
   source.connect(destination); source.connect(M.analyser)
   M.output = destination.stream
-  if (window.AudioEncoder) {
-    await ctx.audioWorklet.addModule('/audio.js')
+  M.broadcasting = true
+  M.audience = audience
+  M.localMode = test ? 'demo' : 'tab'
+  M.localStarted = Date.now()
+  if (audience === 'public') {
+    await ensureRelay(ctx)
     if (M.ctx !== ctx) return false
-    codec = new AudioEncoder({ error: fail, output: chunk => { const bytes = new Uint8Array(chunk.byteLength); chunk.copyTo(bytes); sendBinary(bytes) } })
-    codec.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2, bitrate: 64000 })
-    node = new AudioWorkletNode(ctx, 'capture', { numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' })
-    node.port.onmessage = ({ data }) => {
-      if (!relayNeeded || codec?.state !== 'configured' || codec.encodeQueueSize > 8) return
-      const frame = new AudioData({ format: 'f32', sampleRate: 48000, numberOfFrames: 960, numberOfChannels: 2, timestamp: stamp, data })
-      stamp += 20000; codec.encode(frame); frame.close()
-    }
-    source.connect(node)
+    M.session = Date.now()
+    send({ mode: M.localMode })
+    emit('audience', 'public')
   }
-  send({ mode: test ? 'demo' : 'tab' })
   return true
 }
 
-export async function begin(test = false) {
+export async function listen(uid) {
   if (M.busy) return
-  if (active()) return stop()
+  if (M.playing && M.listenTo === uid) return stop()
+  if (!uid || uid === S.id) return
   if (!live()) return toast('Нет соединения с комнатой.', { icon: 'offline', tone: 'bad' })
+  if (active()) stop()
   M.busy = true; changed()
   try {
     if (!window.RTCPeerConnection) throw Error('Откройте комнату в свежем Chrome, Edge или Opera.')
@@ -302,27 +372,45 @@ export async function begin(test = false) {
     gain = ctx.createGain(); gain.gain.value = prefs.volume / 100; gain.connect(ctx.destination)
     M.analyser = ctx.createAnalyser(); M.analyser.fftSize = 512; M.analyser.smoothingTimeConstant = .78
     if (prefs.out) applyOutput(ctx)
-    if (S.host) {
-      if (await broadcast(test, ctx)) watchSilence()
-    } else {
-      await ready
-      relayBus = ctx.createGain(); relayBus.gain.value = 0; relayBus.connect(gain); relayBus.connect(M.analyser)
-      if (window.AudioDecoder) {
-        codec = new AudioDecoder({ error: fail, output: frame => {
-          if (M.ctx !== ctx) return frame.close()
-          const b = ctx.createBuffer(frame.numberOfChannels, frame.numberOfFrames, frame.sampleRate)
-          for (let j = 0; j < b.numberOfChannels; j++) frame.copyTo(b.getChannelData(j), { planeIndex: j, format: 'f32-planar' })
-          frame.close()
-          if (next > ctx.currentTime + .65) return
-          if (next < ctx.currentTime + .005) next = ctx.currentTime + .22
-          const s = ctx.createBufferSource(); s.buffer = b; s.connect(relayBus); s.start(next); next += b.duration
-        } })
-        codec.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2 })
-      }
-      M.playing = true; send({ playing: true })
-      if (S.mode) waitForAudio()
-      watchSilence()
+    await ready
+    relayBus = ctx.createGain(); relayBus.gain.value = 0; relayBus.connect(gain); relayBus.connect(M.analyser)
+    if (window.AudioDecoder) {
+      codec = new AudioDecoder({ error: fail, output: frame => {
+        if (M.ctx !== ctx) return frame.close()
+        const b = ctx.createBuffer(frame.numberOfChannels, frame.numberOfFrames, frame.sampleRate)
+        for (let j = 0; j < b.numberOfChannels; j++) frame.copyTo(b.getChannelData(j), { planeIndex: j, format: 'f32-planar' })
+        frame.close()
+        if (next > ctx.currentTime + .65) return
+        if (next < ctx.currentTime + .005) next = ctx.currentTime + .22
+        const s = ctx.createBufferSource(); s.buffer = b; s.connect(relayBus); s.start(next); next += b.duration
+      } })
+      codec.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2 })
     }
+    const target = S.streams.find(s => s.uid === uid)
+    M.playing = true; M.listenTo = uid; M.session = target?.start || 0
+    send({ playing: true, listenTo: uid })
+    if (target) waitForAudio()
+    watchSilence()
+  } catch (e) { fail(e) } finally { M.busy = false; changed() }
+}
+
+export async function begin(test = false, audience = M.audience || prefs.audience) {
+  if (M.busy) return
+  if (M.broadcasting) return stop()
+  const mode = audience === 'local' ? 'local' : 'public'
+  if (mode === 'public' && !live()) return toast('Нет соединения с комнатой.', { icon: 'offline', tone: 'bad' })
+  if (M.playing) { cleanup(); send({ playing: false, listenTo: '' }) }
+  setPref('audience', mode)
+  M.audience = mode
+  M.busy = true; changed()
+  try {
+    if (mode === 'public' && !window.RTCPeerConnection) throw Error('Откройте комнату в свежем Chrome, Edge или Opera.')
+    const ctx = M.ctx = new AudioContext({ sampleRate: 48000 })
+    ctx.resume().catch(() => {})
+    gain = ctx.createGain(); gain.gain.value = prefs.volume / 100; gain.connect(ctx.destination)
+    M.analyser = ctx.createAnalyser(); M.analyser.fftSize = 512; M.analyser.smoothingTimeConstant = .78
+    if (prefs.out) applyOutput(ctx)
+    if (await broadcast(test, ctx, mode)) watchSilence()
   } catch (e) { fail(e) } finally { M.busy = false; changed() }
 }
 
@@ -331,7 +419,8 @@ function watchSilence() {
   const freq = new Uint8Array(M.analyser.frequencyBinCount)
   let quiet = 0
   watch = setInterval(() => {
-    if (!M.analyser || !S.mode) { quiet = 0; if (M.silent) { M.silent = false; changed() } return }
+    const running = M.broadcasting || (M.playing && M.listenTo && S.streams.some(s => s.uid === M.listenTo))
+    if (!M.analyser || !running) { quiet = 0; if (M.silent) { M.silent = false; changed() } return }
     M.analyser.getByteFrequencyData(freq)
     let peak = 0
     for (const v of freq) if (v > peak) peak = v
@@ -343,5 +432,12 @@ function watchSilence() {
 export function resumeContext() { if (M.ctx?.state === 'suspended') M.ctx.resume().catch(() => {}) }
 
 export function helloFields() {
-  return { mode: S.host ? S.mode : '', currentSession: M.session, playing: M.playing, route: M.route, broadcast: !!(S.host && S.mode && M.output) }
+  return {
+    mode: isPublic() ? M.localMode : '',
+    currentSession: M.session,
+    playing: M.playing,
+    listenTo: M.playing ? M.listenTo : '',
+    route: M.route,
+    broadcast: !!(isPublic() && M.localMode && M.output)
+  }
 }

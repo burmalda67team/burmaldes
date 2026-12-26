@@ -1,7 +1,8 @@
 import { $, h, icon, setText, setAttr, S, on, prefs, iconButton, button, avatar, stack, keyed, nameOf, person, hostPerson, profile, ago, plural, me } from './core.js'
 import { V, join, canEnter } from './voice.js'
 import { createSleeve } from './deck.js'
-import { nowPlaying, spinning, routeLabel, mainButton, reactionBar } from './player.js'
+import { M } from './music.js'
+import { nowPlaying, spinning, routeLabel, mainButton, reactionBar, activeStream, streamPicker, startSheet } from './player.js'
 import { profileCard, inviteSheet, activityOf } from './people.js'
 import { lastMessages, jump } from './chat.js'
 import { createVoice } from './calls.js'
@@ -14,19 +15,21 @@ const EVENTS = {
 }
 
 function hero(nav) {
-  const sleeve = createSleeve(), pill = h('span', { class: 'pill status' }, h('i'), h('span')), title = h('h2', { class: 'ell2' }), artist = h('p', { class: 'muted ell' }), host = h('button', { class: 'hostline', onclick: e => { const p = hostPerson(); if (p) profileCard(e.currentTarget, p.id) } }), who = h('div', { class: 'listeners' })
+  const sleeve = createSleeve(), pill = h('span', { class: 'pill status' }, h('i'), h('span')), title = h('h2', { class: 'ell2' }), artist = h('p', { class: 'muted ell' }), host = h('button', { class: 'hostline', onclick: e => { const st = activeStream(), p = st ? person(st.uid) : hostPerson(); if (p) profileCard(e.currentTarget, p.id) } }), who = h('div', { class: 'listeners' })
+  const own = button('Своя волна', startSheet, { icon: 'radio', cls: 'soft' })
   const el = h('section', { class: 'panel hero' }, h('div', { class: 'aura' }),
     h('button', { class: 'hero-art', 'aria-label': 'Открыть плеер', onclick: () => nav('music') }, sleeve.el),
-    h('div', { class: 'hero-info' }, h('div', { class: 'row wrap' }, pill, who), h('div', { class: 'hero-title' }, title, artist), host, h('div', { class: 'row wrap' }, mainButton(), reactionBar('small'))), h('div', { class: 'floats' }))
+    h('div', { class: 'hero-info' }, h('div', { class: 'row wrap' }, pill, who), streamPicker(), h('div', { class: 'hero-title' }, title, artist), host, h('div', { class: 'row wrap' }, mainButton(), own, reactionBar('small'))), h('div', { class: 'floats' }))
   let key = ''
   const paint = () => {
-    const n = nowPlaying(), [label, tone] = routeLabel(), p = hostPerson(), list = S.people.filter(p => p.playing)
+    const n = nowPlaying(), [label, tone] = routeLabel(), st = activeStream(), p = st ? person(st.uid) : hostPerson(), list = st && !st.local ? S.people.filter(x => x.playing && x.listenTo === st.uid) : []
+    own.hidden = M.broadcasting || (!st && !M.playing)
     sleeve.set(spinning(), n.art); setText($('span', pill), label); pill.dataset.tone = tone
     setText(title, n.title); setText(artist, n.artist)
-    const k = [p?.id, p?.name, list.map(x => x.id)].join()
+    const k = [p?.id, p?.name, !!st, st?.local, list.map(x => x.id)].join()
     if (k === key) return
     key = k
-    host.hidden = !p; if (p) host.replaceChildren(avatar(p.id, 26), h('span', null, 'Ведущий'), h('b', { class: 'ell' }, p.id === S.id ? 'вы' : p.name))
+    host.hidden = !p; if (p) host.replaceChildren(avatar(p.id, 26), h('span', null, st?.local ? 'Только для вас' : st ? 'Волна' : 'Ведущий'), h('b', { class: 'ell' }, p.id === S.id ? 'вы' : p.name))
     who.replaceChildren(...(list.length ? [stack(list.map(x => x.id), 24, 5), h('span', { class: 'muted small' }, list.length + ' ' + plural(list.length, 'слушатель', 'слушателя', 'слушателей'))] : []))
   }
   on('music state songs people connection profiles', paint); paint()
@@ -35,7 +38,7 @@ function hero(nav) {
 
 function voiceCard(nav) {
   const list = h('div', { class: 'rows' }), add = h('button', { class: 'link', onclick: createVoice }, 'Создать')
-  const draw = () => { add.hidden = !S.host; keyed(list, S.channels, c => c.id, c => h('div', { class: 'opt hv' }, h('button', { class: 'hv-main', onclick: () => nav('calls', c.id) }, h('span', { class: 'hv-ic' }, icon('volume', 18)), h('span', { class: 'grow' }, h('b', { class: 'ell' }), h('small')), h('span', { class: 'hv-faces' })), button('Войти', () => join(c.id), { cls: 'small' })), (el, c) => {
+  const draw = () => { add.hidden = !S.host; keyed(list, S.channels, c => c.id, c => h('div', { class: 'opt hv' }, h('button', { class: 'hv-main', onclick: () => { const cur = S.channels.find(x => x.id === c.id); nav('calls', c.id); if (cur && canEnter(cur)) join(c.id) } }, h('span', { class: 'hv-ic' }, icon('volume', 18)), h('span', { class: 'grow' }, h('b', { class: 'ell' }), h('small')), h('span', { class: 'hv-faces' })), button('Войти', () => join(c.id), { cls: 'small' })), (el, c) => {
     const inside = S.people.filter(p => p.voice && p.channel === c.id), mine = V.mic && V.channel === c.id, k = inside.map(p => p.id).join() + c.locked
     setText($('b', el), c.name); setText($('small', el), mine ? 'Вы здесь' : inside.length ? inside.length + ' в звонке' : c.locked ? 'Закрытый' : 'Свободно')
     el.classList.toggle('mine', !!mine); el.classList.toggle('busy', inside.length > 0)

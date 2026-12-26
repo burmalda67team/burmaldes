@@ -44,7 +44,7 @@ export function button(label, onclick, { icon: i, cls = '', ...rest } = {}) {
 // ---------- state ----------
 export const S = {
   id: '', host: false, trusted: false, connected: false, first: true, ready: false,
-  people: [], channels: [], texts: [], mode: '', started: 0, track: null,
+  people: [], channels: [], texts: [], mode: '', started: 0, track: null, control: null, streams: [],
   songs: [], votes: new Set(), profiles: new Map(), activity: [], view: 'home'
 }
 export const me = () => S.people.find(p => p.id === S.id)
@@ -77,7 +77,7 @@ export const DEFAULT_KEYS = { mic: 'KeyM', deaf: 'KeyD', ptt: 'Space', chat: 'Ke
 const DEFAULTS = {
   theme: 'dark', accent: 'copper', glass: 70, motion: 'auto', sounds: true, soundVolume: 45, notify: 'all', desktop: false, dnd: false,
   sidebar: true, dock: false, name: '', status: '', volume: 80, filter: 'ai', echo: true, agc: false, boost: 100, gate: -100, voices: 100,
-  ptt: false, mic: '', out: '', keys: DEFAULT_KEYS, viz: 'wave', sharedControl: true, sort: 'votes', peers: {}, text: 'general',
+  ptt: false, mic: '', out: '', keys: DEFAULT_KEYS, viz: 'wave', sharedControl: true, audience: 'public', sort: 'votes', peers: {}, text: 'general',
   share: { height: 1080, fps: 30, audio: false, hint: 'detail' }, screenVolumes: {}, pip: ''
 }
 function loadPrefs() {

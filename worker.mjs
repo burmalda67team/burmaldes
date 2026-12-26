@@ -42,6 +42,7 @@ export class Room {
     this.ctx = ctx
     this.users = new Map()
     this.rates = new WeakMap()
+    this.djPress = new Map()
     this.events = new Events(this, env)
     for (const ws of ctx.getWebSockets()) {
       const u = ws.deserializeAttachment()
@@ -61,11 +62,15 @@ export class Room {
 
   state() {
     const users = [...this.users.values()]
-    const h = users.find(p => p.host) || this.pending
+    const h = users.find(p => p.host && p.mode) || users.find(p => p.mode) || this.pending
     this.all({
       type: 'state', mode: h?.mode || '', start: h?.start || 0, now: Date.now(), track: h?.mode ? h.track || null : null, control: h?.mode === 'tab' ? h.control || null : null,
+      streams: users.filter(p => p.mode).map(p => ({
+        uid: p.id, name: p.name, mode: p.mode, start: p.start,
+        track: p.track || null, control: p.mode === 'tab' ? p.control || null : null
+      })),
       channels: this.events.voiceList(), texts: this.events.texts,
-      people: users.map(({ token, mode, start, track, control, v, ...p }) => p)
+      people: users.map(({ token, track, control, v, ...p }) => p)
     })
   }
 
@@ -97,17 +102,22 @@ export class Room {
     const previous = old?.[1] || (this.pending?.id === uid ? this.pending : null)
     if (returning) { clearTimeout(this.release); this.pending = null }
     const profile = this.events.enter(uid, clean(m.name, 24))
+    const fallbackDj = [...this.users.values()].find(p => p.host && p.mode)?.id || [...this.users.values()].find(p => p.mode)?.id || ''
+    const rawTarget = typeof m.listenTo === 'string' ? m.listenTo : fallbackDj
+    const listenTo = m.playing && rawTarget && rawTarget !== uid ? rawTarget : ''
     const u = {
       v: PROTOCOL, id: uid, token, host, trusted: grant === 'owner', name: profile.name,
-      silenced: previous?.silenced === true, playing: !host && !!m.playing, route: m.route === 'relay' ? 'relay' : '', mode: '', start: 0
+      silenced: previous?.silenced === true, playing: !!listenTo, listenTo,
+      route: m.route === 'relay' ? 'relay' : '', mode: '', start: 0, track: null, control: null
     }
     const { fields, denied } = this.voiceState(m, u)
     Object.assign(u, fields)
-    if (host && returning && m.broadcast && ['tab', 'demo'].includes(m.mode)) {
+    if (m.broadcast && ['tab', 'demo'].includes(m.mode)) {
       u.mode = m.mode
       u.start = Number(m.currentSession) || now
       u.track = previous?.track || null
       u.control = previous?.control || null
+      u.playing = false; u.listenTo = ''; u.route = ''
     }
     this.users.set(s, u)
     send(s, { id: uid, v: PROTOCOL, resume: token, host })
@@ -126,8 +136,8 @@ export class Room {
     this.rates.set(s, rate)
     if (++rate.n > 400) return
     if (typeof data !== 'string') {
-      if (u?.host && u.mode && data.byteLength < 4096) {
-        for (const [other, p] of this.users) if (p.playing && p.route === 'relay') try { other.send(data) } catch {}
+      if (u?.mode && data.byteLength < 4096) {
+        for (const [other, p] of this.users) if (other !== s && p.playing && p.listenTo === u.id && p.route === 'relay') try { other.send(data) } catch {}
       }
       return
     }
@@ -142,11 +152,10 @@ export class Room {
     } else if (m.room && typeof m.room === 'object') return this.events.dispatch(s, u, m.room)
     else if (m.screen || m.call || m.signal) return this.relaySignal(s, u, m)
     else if (m.take) {
-      if (!u.trusted || u.host || this.pending?.mode || [...this.users.values()].some(p => p.mode)) return
+      if (!u.trusted || u.host || this.pending?.mode || [...this.users.values()].some(p => p.host && p.mode)) return
       clearTimeout(this.release); this.pending = null
       for (const [ws, p] of this.users) {
         p.host = p === u
-        if (p.host) { p.playing = false; p.route = '' }
         ws.serializeAttachment(p)
       }
       this.events.log('host', u)
@@ -158,25 +167,30 @@ export class Room {
       if (denied) send(s, { room: { force: 'leave', reason: 'Канал закрыт для вас' } })
       if (u.voice && u.channel !== before) this.events.log('voice', u, { channel: u.channel })
       if (u.share && !sharing) this.events.log('share', u, { channel: u.channel })
-    } else if (typeof m.player === 'string') return this.player(s, u, m.player, now)
-    else if (u.host && 'control' in m) {
+    } else if (typeof m.player === 'string') return this.player(s, u, m.player, m.to, now)
+    else if ('control' in m) {
       if (u.mode !== 'tab') return
       const ops = PLAYER_OPS.filter(op => Array.isArray(m.control?.ops) && m.control.ops.includes(op))
       const next = ops.length ? { ops, paused: m.control.paused === true, shared: m.control.shared !== false } : null
       if (JSON.stringify(next) === JSON.stringify(u.control || null)) return
       u.control = next
-    } else if (u.host && 'track' in m) {
+    } else if ('track' in m) {
       if (u.mode !== 'tab') return
       const title = clean(m.track?.title, 120)
       const next = title ? { title, artist: clean(m.track.artist, 120), art: artwork(m.track.art) } : null
       if (JSON.stringify(next) === JSON.stringify(u.track || null)) return
       u.track = next
-    } else if (u.host && ['', 'demo', 'tab'].includes(m.mode)) {
+    } else if (['', 'demo', 'tab'].includes(m.mode)) {
       if (m.mode && !u.mode) this.events.log('air', u)
       u.mode = m.mode; u.start = u.mode ? now : 0; u.track = u.control = null
-      for (const [ws, p] of this.users) { p.route = ''; ws.serializeAttachment(p) }
-    } else if (!u.host && typeof m.playing === 'boolean') { u.playing = m.playing; u.route = '' }
-    else if (!u.host && u.playing && ['direct', 'relay'].includes(m.route)) u.route = m.route
+      if (u.mode) { u.playing = false; u.listenTo = ''; u.route = '' }
+      for (const [ws, p] of this.users) if (p.listenTo === u.id) { p.route = ''; ws.serializeAttachment(p) }
+    } else if (typeof m.playing === 'boolean') {
+      const fallbackDj = [...this.users.values()].find(p => p.host && p.mode)?.id || [...this.users.values()].find(p => p.mode)?.id || ''
+      const target = typeof m.listenTo === 'string' ? m.listenTo : fallbackDj
+      if (m.playing && target && target !== u.id) { u.listenTo = target; u.playing = true; u.route = '' }
+      else { u.listenTo = ''; u.playing = false; u.route = '' }
+    } else if (u.playing && u.listenTo && ['direct', 'relay'].includes(m.route)) u.route = m.route
     else if (Number.isInteger(m.reaction) && m.reaction >= 0 && m.reaction < 6) {
       if (!rate.last || now - rate.last > 350) { rate.last = now; this.all({ reaction: m.reaction, uid: u.id, name: u.name }) }
       return
@@ -185,14 +199,19 @@ export class Room {
     this.state()
   }
 
-  // The host's companion extension performs the action; everyone else learns who asked for it.
-  player(s, u, op, now) {
-    const h = [...this.users.values()].find(p => p.host)
-    if (h?.mode !== 'tab' || !h.control?.ops.includes(op)) return
-    if (u !== h && !h.control.shared) return send(s, { room: { error: 'Треки сейчас переключает только ведущий' } })
-    if (now - (this.playerAt || 0) < 700) return
-    this.playerAt = now
-    this.all({ player: op, uid: u.id, name: u.name })
+  // The broadcaster's companion extension performs the action; everyone listening to that wave learns who asked.
+  player(s, u, op, to, now) {
+    if (!PLAYER_OPS.includes(op)) return
+    const targetId = typeof to === 'string' && to ? to : (u.mode === 'tab' ? u.id : u.listenTo)
+    const pair = targetId && this.find(targetId)
+    const dj = pair?.[1]
+    if (!dj || dj.mode !== 'tab' || !dj.control?.ops.includes(op)) return
+    if (u !== dj && !dj.control.shared) return send(s, { room: { error: 'Треки сейчас переключает только автор эфира' } })
+    if (now - (this.djPress.get(dj.id) || 0) < 700) return
+    this.djPress.set(dj.id, now)
+    for (const [ws, p] of this.users) {
+      if (p === dj || p.listenTo === dj.id) send(ws, { player: op, target: dj.id, uid: u.id, name: u.name })
+    }
   }
 
   relaySignal(s, u, m) {
@@ -204,8 +223,10 @@ export class Room {
     if (typeof sid !== 'string' || sid.length > 64 || (!desc && !ice)) return
     let offer
     if (k === 'signal') {
-      if (!((u.host && u.mode && p.playing) || (p.host && p.mode && u.playing))) return
-      offer = u.host
+      const fromDj = !!(u.mode && p.playing && p.listenTo === u.id)
+      const toDj = !!(p.mode && u.playing && u.listenTo === p.id)
+      if (!fromDj && !toDj) return
+      offer = fromDj
     } else {
       if (!u.voice || !p.voice || u.channel !== p.channel) return
       if (k === 'screen' && (!token || typeof sending !== 'boolean' || token !== (sending ? u.share : p.share))) return
@@ -220,6 +241,7 @@ export class Room {
     this.users.delete(s)
     if (s.readyState === 2) try { s.close(1000, 'bye') } catch {}
     if (!old) return
+    this.djPress.delete(old.id)
     this.events.leave(old)
     if (old.host && this.users.size) {
       this.pending = old

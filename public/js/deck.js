@@ -92,7 +92,7 @@ const clients = new Set()
 let frame = 0, last = 0, colour = ''
 const freq = new Uint8Array(256), wave = new Uint8Array(512), smooth = new Float32Array(64)
 export let level = 0
-const live = () => !!(M.analyser && S.mode && !M.silent && (S.host || M.playing))
+const live = () => !!(M.analyser && !M.silent && (M.broadcasting || (M.playing && M.listenTo)))
 function tick(t) {
   frame = 0
   if (t - last >= 15) {

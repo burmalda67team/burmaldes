@@ -20,7 +20,7 @@ chrome.runtime.onConnect.addListener(port => {
   if (port.name === 'room') {
     rooms.add(port); port.postMessage(now())
     port.onDisconnect.addListener(() => rooms.delete(port))
-    port.onMessage.addListener(m => { if (m.op === 'start') start(m, port); else if (PRESS.includes(m.op)) newest([...players])?.[0].postMessage({ op: m.op }); else for (const p of players.keys()) p.postMessage(m) })
+    port.onMessage.addListener(m => { if (m.op === 'start') start(m, port); else if (PRESS.includes(m.op)) newest([...players])?.[0]?.postMessage({ op: m.op }); else for (const p of players.keys()) p.postMessage(m) })
   }
   if (port.name === 'player') {
     const state = { track: null, control: null, at: 0 }

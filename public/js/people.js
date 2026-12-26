@@ -1,4 +1,4 @@
-import { $, h, icon, setText, setAttr, S, on, during, prefs, iconButton, button, slider, avatar, drawAvatar, keyed, menu, sheet, confirmSheet, askText, toast, person, profile, nameOf, ago, plural } from './core.js'
+import { $, h, icon, setText, setAttr, S, on, during, prefs, setPref, iconButton, button, slider, segmented, avatar, drawAvatar, keyed, menu, sheet, confirmSheet, askText, toast, person, profile, nameOf, ago, plural } from './core.js'
 import { command } from './net.js'
 import { V, peerPref, setPeer, canEnter, join } from './voice.js'
 import { begin } from './music.js'
@@ -12,8 +12,9 @@ export function activityOf(p) {
   if (!p) return ''
   if (p.share) return 'Показывает экран'
   if (p.voice) return 'В канале «' + (S.channels.find(c => c.id === p.channel)?.name || 'Звонок') + '»'
-  if (p.host && S.mode) return 'Ведёт эфир'
-  if (p.playing) return S.mode ? 'Слушает эфир' : 'Ждёт эфир'
+  if (p.mode) return 'Ведёт эфир'
+  if (p.playing && p.listenTo) return 'Слушает ' + nameOf(p.listenTo)
+  if (p.playing) return 'Ждёт эфир'
   return 'В комнате'
 }
 
@@ -25,7 +26,7 @@ function hostActions(p) {
     p.voice && { icon: p.silenced ? 'mic' : 'micOff', label: p.silenced ? 'Вернуть микрофон' : 'Выключить микрофон для всех', run: () => command('voiceMute', { uid: p.id, value: !p.silenced }) },
     p.voice && { icon: 'move', label: 'Перенести в канал', run: () => moveSheet(p) },
     p.voice && { icon: 'phoneOff', label: 'Отключить от звонка', run: () => command('voiceKick', { uid: p.id }) },
-    p.trusted && { icon: 'crown', label: 'Передать эфир', run: async () => { if (await confirmSheet('Передать эфир?', 'Ваша трансляция остановится. ' + p.name + ' выберет свою вкладку с музыкой.', 'Передать', false)) command('handoff', { uid: p.id }) } },
+    p.trusted && { icon: 'crown', label: 'Передать права ведущего', run: async () => { if (await confirmSheet('Передать права ведущего?', p.name + ' сможет управлять каналами, очередью и участниками. Ваша музыка продолжит играть.', 'Передать', false)) command('handoff', { uid: p.id }) } },
     { icon: 'kick', label: 'Удалить из комнаты', danger: true, run: () => removePerson(p.id) }
   ]
 }
@@ -128,16 +129,23 @@ const zenActions = () => [h('a', { class: 'btn primary', href: '/volna-companion
 
 export function airSheet() {
   if (inZen() && !companionAudio()) return sheet('Музыка в Zen', zenSteps(), { lead: 'Zen и Firefox не умеют делиться звуком вкладки. Вместо этого звук передаст расширение Volna, и выбирать вкладку не придётся.', actions: zenActions() })
+  let audience = prefs.audience === 'local' ? 'local' : 'public'
   const step = (n, title, text) => h('li', null, h('b', null, n), h('span', null, h('strong', null, title), h('small', null, text)))
   const bridged = !tabCapture() && companionAudio()
-  const s = sheet('Начать эфир', h('ol', { class: 'steps' }, ...bridged ? [
-    step('1', 'Включите музыку', 'Откройте Яндекс Музыку в соседней вкладке и нажмите воспроизведение.'),
-    step('2', 'Начните эфир', 'Расширение само найдёт вкладку и передаст звук, название и обложку.')] : [
-    step('1', 'Включите музыку', 'Откройте «Мою волну» в соседней вкладке и нажмите воспроизведение.'),
-    step('2', 'Выберите эту вкладку', 'Браузер покажет список. Подходит только вкладка, не окно и не весь экран.'),
-    step('3', 'Оставьте звук включённым', 'Проверьте переключатель «Поделиться звуком вкладки». Видео не передаётся.')]), {
-    lead: 'С расширением Volna переключать треки смогут все участники. Без него вы управляете музыкой в самой вкладке.',
-    actions: [h('a', { class: 'btn soft', href: 'https://music.yandex.ru/', target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', null, 'Яндекс Музыка')), button(bridged ? 'Начать эфир' : 'Выбрать вкладку', () => { s.close(); begin() }, { icon: 'radio', cls: 'primary' })]
+  const hint = h('p', { class: 'muted small' })
+  const drawHint = () => setText(hint, audience === 'local' ? 'Музыка играет только у вас — в комнате никто не услышит. Переключить на «Всем» можно в любой момент.' : 'Вашу волну увидят все участники комнаты и смогут подключиться, чтобы слушать вместе.')
+  const picker = segmented([['local', 'Только себе', 'head'], ['public', 'Всем', 'radio']], audience, v => { audience = v; setPref('audience', v); drawHint() }, 'Кто слышит волну')
+  drawHint()
+  const s = sheet('Включить свою волну', h('div', { class: 'form' },
+    h('div', { class: 'field-row' }, h('b', null, 'Кто слышит'), picker, hint),
+    h('ol', { class: 'steps' }, ...bridged ? [
+      step('1', 'Включите музыку', 'Откройте Яндекс Музыку в соседней вкладке и нажмите воспроизведение.'),
+      step('2', 'Запустите волну', 'Расширение само найдёт вкладку и передаст звук, название и обложку.')] : [
+      step('1', 'Включите музыку', 'Откройте «Мою волну» в соседней вкладке и нажмите воспроизведение.'),
+      step('2', 'Выберите эту вкладку', 'Браузер покажет список. Подходит только вкладка, не окно и не весь экран.'),
+      step('3', 'Оставьте звук включённым', 'Проверьте переключатель «Поделиться звуком вкладки». Видео не передаётся.')])), {
+    lead: 'Каждый может включить свою волну — для себя или для всей комнаты.',
+    actions: [h('a', { class: 'btn soft', href: 'https://music.yandex.ru/', target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', null, 'Яндекс Музыка')), button(bridged ? 'Включить' : 'Выбрать вкладку', () => { s.close(); begin(false, audience) }, { icon: 'radio', cls: 'primary' })]
   })
 }
 export function metadataSheet() {

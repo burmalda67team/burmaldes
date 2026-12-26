@@ -53,9 +53,8 @@ function accessSheet(id) {
 export function channelList(compact) {
   const list = h('div', { class: 'vlist' + (compact ? ' compact' : '') })
   const make = c => {
-    const head = h('button', { class: 'vhead', onclick: () => { viewing = c.id; draw(); if (compact) navigate('calls') } }, icon('volume', 17), h('span', { class: 'grow ell' }), h('em'))
+    const head = h('button', { class: 'vhead', onclick: () => { viewing = c.id; draw(); if (compact) navigate('calls'); const cur = channel(c.id); if (cur && canEnter(cur)) join(c.id) } }, icon('volume', 17), h('span', { class: 'grow ell' }), h('em'))
     const row = h('div', { class: 'vrow' }, h('div', { class: 'vtop' }, head, !compact && iconButton('more', 'Действия с каналом', e => channelMenu(e.currentTarget, channel(c.id)), 'tiny')), h('div', { class: 'vpeople' }))
-    head.ondblclick = () => join(c.id)
     head.oncontextmenu = e => { e.preventDefault(); channelMenu({ x: e.clientX, y: e.clientY }, channel(c.id)) }
     return row
   }
@@ -297,6 +296,7 @@ const audioSheet = () => sheet('Звук и микрофон', audioPanel(), { c
 // ---------- view ----------
 export function callsView() {
   const st = stage(), grid = tiles(), title = h('h2', { class: 'ell' }), sub = h('span', { class: 'muted' }), lock = icon('lock', 16)
+  title.onclick = () => { const c = channel(viewing); if (c && canEnter(c) && !(V.mic && V.channel === c.id)) join(c.id) }
   const enter = button('Войти в звонок', () => { const c = channel(viewing); c && join(c.id) }, { icon: 'phone', cls: 'primary' })
   const add = iconButton('plus', 'Создать канал', createVoice, 'tiny')
   const empty = h('div', { class: 'empty' }, h('div', { class: 'orbits', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), icon('calls', 30)), h('h3'), h('p', { class: 'muted' }))
@@ -308,7 +308,7 @@ export function callsView() {
     const c = channel(viewing)
     if (!c) return
     const n = inside(viewing).length, mine = V.mic && V.channel === viewing, ok = canEnter(c)
-    setText(title, c.name); lock.hidden = !c.locked; add.hidden = !S.host
+    setText(title, c.name); title.classList.toggle('joinable', !mine && ok); lock.hidden = !c.locked; add.hidden = !S.host
     setText(sub, n ? ends(n) + (mine ? ', вы в звонке' : '') : c.locked ? 'Закрытый канал' : 'Никого нет')
     enter.hidden = !!mine; enter.disabled = !S.connected || V.joining
     setText($('span:last-child', enter), V.joining && V.channel === viewing ? 'Подключаем' : !ok ? 'Попросить впустить' : V.mic ? 'Перейти сюда' : 'Войти в звонок')
